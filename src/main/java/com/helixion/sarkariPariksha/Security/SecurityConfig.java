@@ -107,7 +107,8 @@ public class SecurityConfig {
                                 "/MockTest/getMockTestById/**",
                                 "/Subject/getAllSubjects",
                                 "/Subject/getSubjectsByExam/**",
-                                "/Subject/getSubjectById/**"
+                                "/Subject/getSubjectById/**",
+                                "/PackMaster/**"
                         ).permitAll()
 
                         // All other APIs require a valid JWT token
