@@ -3,6 +3,7 @@ package com.helixion.sarkariPariksha.Controller;
 import com.helixion.sarkariPariksha.Entity.CandidateProfile;
 import com.helixion.sarkariPariksha.Request.CandidatesRequest;
 import com.helixion.sarkariPariksha.Response.CandidateProfileResponse;
+import com.helixion.sarkariPariksha.Response.DashboardHeaderResponse;
 import com.helixion.sarkariPariksha.Security.LoginUserContext;
 import com.helixion.sarkariPariksha.Services.CandidateServices;
 import com.helixion.sarkariPariksha.Utils.BaseResponse;
@@ -43,5 +44,15 @@ public class CandidateController {
             return response;
         }
         return candidateServices.getCandidateProfileById(candidateId);
+    }
+
+    @GetMapping({"/getDashboardHeader", "/getDashboardHeader/{candidateId}"})
+    @Operation(summary = "Get Dashboard Header & KPI Metrics",
+               description = "Returns candidate avatar, name, verification status, and 4 KPI metrics: Tests Attempted, Average Score, All India Rank, and Target Exam countdown.")
+    public BaseResponse<DashboardHeaderResponse> getDashboardHeader(@PathVariable(required = false) Long candidateId) {
+        if (candidateId != null) {
+            return candidateServices.getDashboardHeaderByCandidateId(candidateId);
+        }
+        return candidateServices.getDashboardHeader();
     }
 }
