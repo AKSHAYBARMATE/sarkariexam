@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface MockTestAttemptRepository extends JpaRepository<MockTestAttempt, Long> {
@@ -26,4 +27,16 @@ public interface MockTestAttemptRepository extends JpaRepository<MockTestAttempt
     List<MockTestAttempt> findByCandidate_Id(Long candidateId);
 
     List<MockTestAttempt> findByCandidate_IdAndMockTest_Id(Long candidateId, Long mockTestId);
+
+    Optional<MockTestAttempt> findFirstByCandidate_IdAndMockTest_IdOrderByIdDesc(Long candidateId, Long mockTestId);
+
+    List<MockTestAttempt> findByCandidate_IdAndMockTest_IdIn(Long candidateId, List<Long> mockTestIds);
+
+    List<MockTestAttempt> findByMockTest_IdAndStatusOrderByScoreDescTotalTimeTakenSecondsAsc(Long mockTestId, String status);
+
+    List<MockTestAttempt> findByMockTest_IdAndCandidate_StateIgnoreCaseAndStatusOrderByScoreDescTotalTimeTakenSecondsAsc(Long mockTestId, String state, String status);
+
+    List<MockTestAttempt> findByCandidate_IdAndMockTest_IsLiveTrueAndStatusOrderBySubmitTimeDesc(Long candidateId, String status);
+
+    Optional<MockTestAttempt> findFirstByCandidate_IdAndMockTest_IdAndStatus(Long candidateId, Long mockTestId, String status);
 }

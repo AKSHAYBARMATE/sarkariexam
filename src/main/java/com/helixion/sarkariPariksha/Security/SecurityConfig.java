@@ -101,6 +101,8 @@ public class SecurityConfig {
                                 "/TestSeries/getTestSeriesByExam/**",
                                 "/TestSeries/getTestSeriesById/**",
                                 "/MockTest/getAllMockTests",
+                                "/MockTest/getAllLiveMockTests",
+                                "/MockTest/getLiveMockTests",
                                 "/MockTest/getMockTestsByExam/**",
                                 "/MockTest/getMockTestsByTestSeries/**",
                                 "/MockTest/getMockTestsByType/**",

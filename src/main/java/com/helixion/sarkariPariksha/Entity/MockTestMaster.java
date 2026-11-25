@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
@@ -51,6 +52,22 @@ public class MockTestMaster {
     @Column(name = "is_free")
     private Boolean free = false;
 
+    // Whether this test is a LIVE mock test (All India Live Mock Test)
+    @Column(name = "is_live")
+    private Boolean isLive = false;
+
+    // Start date of the live window (e.g. 2026-11-25)
+    @Column(name = "live_start_date")
+    private LocalDate liveStartDate;
+
+    // End date of the live window (e.g. 2026-11-28)
+    @Column(name = "live_end_date")
+    private LocalDate liveEndDate;
+
+    // Result declaration date (e.g. 2026-11-29)
+    @Column(name = "result_declare_date")
+    private LocalDate resultDeclareDate;
+
     @Column(name = "is_active")
     private Boolean active = true;
 
@@ -73,6 +90,9 @@ public class MockTestMaster {
         }
         if (this.free == null) {
             this.free = false;
+        }
+        if (this.isLive == null) {
+            this.isLive = false;
         }
     }
 

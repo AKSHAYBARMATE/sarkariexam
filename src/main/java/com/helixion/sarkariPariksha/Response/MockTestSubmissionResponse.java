@@ -2,6 +2,7 @@ package com.helixion.sarkariPariksha.Response;
 
 import lombok.Data;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -29,6 +30,11 @@ public class MockTestSubmissionResponse {
 
     private String status;
     private LocalDateTime submitTime;
+
+    // Live Mock Test result info (Date-based)
+    private Boolean isLive;
+    private LocalDate resultDeclareDate;
+    private String resultMessage;
 
     private List<QuestionResultResponse> questionResults;
 }

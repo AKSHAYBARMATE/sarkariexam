@@ -3,6 +3,7 @@ package com.helixion.sarkariPariksha.Request;
 import lombok.Data;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 
 @Data
 public class MockTestRequest {
@@ -31,6 +32,12 @@ public class MockTestRequest {
 
     // Free test or paid
     private Boolean free = false;
+
+    // Live Mock Test fields (Date-based)
+    private Boolean isLive = false;
+    private LocalDate liveStartDate;
+    private LocalDate liveEndDate;
+    private LocalDate resultDeclareDate;
 
     private Boolean active = true;
 
