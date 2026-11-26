@@ -112,7 +112,11 @@ public class SecurityConfig {
                                 "/Subject/getSubjectById/**",
                                 "/PackMaster/**",
                                 "/Dashboard/**",
-                                "/Candidate/getDashboardHeader/**"
+                                "/Candidate/getDashboardHeader/**",
+                                "/Payment/getActivePlan/**",
+                                "/Payment/currentPlan",
+                                "/Candidate/getActivePlan/**",
+                                "/Candidate/subscriptionStatus"
                         ).permitAll()
 
                         // All other APIs require a valid JWT token

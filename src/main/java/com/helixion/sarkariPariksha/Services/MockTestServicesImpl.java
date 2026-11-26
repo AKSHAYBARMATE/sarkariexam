@@ -56,6 +56,12 @@ public class MockTestServicesImpl implements MockTestServices {
     @Autowired
     private SubjectRepository subjectRepository;
 
+    @Autowired
+    private CandidateLicenseRepository candidateLicenseRepository;
+
+    @Autowired
+    private PackPurchaseRepository packPurchaseRepository;
+
     @Override
     public BaseResponse<MockTestResponse> saveMockTest(MockTestRequest mockTestRequest) {
         if (mockTestRequest == null) {
@@ -192,6 +198,7 @@ public class MockTestServicesImpl implements MockTestServices {
 
             MockTestResponse response = mapToMockTestResponse(mockTestOptional.get());
             Long candidateId = getCurrentCandidateId();
+            response.setIsAccess(checkCandidateAccess(mockTestOptional.get(), candidateId));
             if (candidateId != null) {
                 Optional<MockTestAttempt> attemptOpt = mockTestAttemptRepository.findFirstByCandidate_IdAndMockTest_IdOrderByIdDesc(candidateId, id);
                 if (attemptOpt.isPresent()) {
@@ -411,6 +418,63 @@ public class MockTestServicesImpl implements MockTestServices {
         return null;
     }
 
+    private boolean checkCandidateAccess(MockTestMaster test, Long candidateId) {
+        if (test == null) return false;
+        // 1. Agar mock test free hai, to sabhi ke liye access true hai
+        if (Boolean.TRUE.equals(test.getFree())) {
+            return true;
+        }
+        // 2. Agar candidate logged in nahi hai, to paid test ka access false hai
+        if (candidateId == null) {
+            return false;
+        }
+
+        Date now = new Date();
+        // Check candidate licenses (active aur expiryDate future me ho)
+        List<CandidateLicense> licenses = candidateLicenseRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId);
+        if (licenses != null) {
+            for (CandidateLicense lic : licenses) {
+                boolean notExpired = (lic.getExpiryDate() == null || !lic.getExpiryDate().before(now));
+                boolean isActive = ("ACTIVE".equalsIgnoreCase(lic.getStatus()) || lic.getStatus() == null);
+                if (notExpired && isActive) {
+                    PackPurchase p = lic.getPurchase();
+                    if (p != null) {
+                        if (p.getPack() != null) {
+                            // Full subscription pack unlocks all tests
+                            return true;
+                        } else if (p.getTestSeries() != null && test.getTestSeries() != null) {
+                            if (p.getTestSeries().getId().equals(test.getTestSeries().getId())) {
+                                return true;
+                            }
+                        } else {
+                            return true;
+                        }
+                    } else {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        // Also check successful PackPurchase records directly
+        List<PackPurchase> purchases = packPurchaseRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId);
+        if (purchases != null) {
+            for (PackPurchase p : purchases) {
+                if ("SUCCESS".equalsIgnoreCase(p.getPaymentStatus())) {
+                    if (p.getPack() != null) {
+                        return true;
+                    } else if (p.getTestSeries() != null && test.getTestSeries() != null) {
+                        if (p.getTestSeries().getId().equals(test.getTestSeries().getId())) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
     private List<MockTestResponse> mapMockTestsWithAttemptStatus(List<MockTestMaster> mockTests) {
         List<MockTestResponse> responseList = new ArrayList<>();
         if (mockTests == null || mockTests.isEmpty()) {
@@ -420,6 +484,10 @@ public class MockTestServicesImpl implements MockTestServices {
         Long candidateId = getCurrentCandidateId();
         Map<Long, MockTestAttempt> attemptMap = new HashMap<>();
 
+        boolean hasActiveFullPack = false;
+        Set<Long> purchasedTestSeriesIds = new HashSet<>();
+        Date now = new Date();
+
         if (candidateId != null) {
             List<Long> testIds = mockTests.stream().map(MockTestMaster::getId).collect(Collectors.toList());
             List<MockTestAttempt> attempts = mockTestAttemptRepository.findByCandidate_IdAndMockTest_IdIn(candidateId, testIds);
@@ -428,10 +496,53 @@ public class MockTestServicesImpl implements MockTestServices {
                     attemptMap.put(a.getMockTest().getId(), a);
                 }
             }
+
+            // Check active licenses
+            List<CandidateLicense> licenses = candidateLicenseRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId);
+            if (licenses != null) {
+                for (CandidateLicense lic : licenses) {
+                    boolean notExpired = (lic.getExpiryDate() == null || !lic.getExpiryDate().before(now));
+                    boolean isActive = ("ACTIVE".equalsIgnoreCase(lic.getStatus()) || lic.getStatus() == null);
+                    if (notExpired && isActive) {
+                        PackPurchase p = lic.getPurchase();
+                        if (p != null) {
+                            if (p.getPack() != null) {
+                                hasActiveFullPack = true;
+                            } else if (p.getTestSeries() != null) {
+                                purchasedTestSeriesIds.add(p.getTestSeries().getId());
+                            }
+                        } else {
+                            hasActiveFullPack = true;
+                        }
+                    }
+                }
+            }
+
+            if (!hasActiveFullPack) {
+                List<PackPurchase> purchases = packPurchaseRepository.findByCandidate_IdOrderByCreatedAtDesc(candidateId);
+                if (purchases != null) {
+                    for (PackPurchase p : purchases) {
+                        if ("SUCCESS".equalsIgnoreCase(p.getPaymentStatus())) {
+                            if (p.getPack() != null) {
+                                hasActiveFullPack = true;
+                            } else if (p.getTestSeries() != null) {
+                                purchasedTestSeriesIds.add(p.getTestSeries().getId());
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         for (MockTestMaster test : mockTests) {
             MockTestResponse res = mapToMockTestResponse(test);
+
+            // Access check: Free hai YA user ne pack purchase kiya jo expire nahi hua
+            boolean isAccess = Boolean.TRUE.equals(test.getFree())
+                    || (candidateId != null && (hasActiveFullPack
+                        || (test.getTestSeries() != null && purchasedTestSeriesIds.contains(test.getTestSeries().getId()))));
+            res.setIsAccess(isAccess);
+
             MockTestAttempt attempt = attemptMap.get(test.getId());
             if (attempt != null) {
                 res.setIsAttempted(true);
@@ -478,6 +589,7 @@ public class MockTestServicesImpl implements MockTestServices {
         response.setNegativeMark(test.getNegativeMark());
         response.setInstructions(test.getInstructions());
         response.setFree(test.getFree() != null ? test.getFree() : false);
+        response.setIsAccess(Boolean.TRUE.equals(test.getFree()));
 
         // Live Mock Test Details
         // Live Mock Test Details (Date-based)

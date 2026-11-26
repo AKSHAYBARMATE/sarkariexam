@@ -2,6 +2,7 @@ package com.helixion.sarkariPariksha.Services;
 
 import com.helixion.sarkariPariksha.Request.CreateOrderRequest;
 import com.helixion.sarkariPariksha.Request.PaymentVerificationRequest;
+import com.helixion.sarkariPariksha.Response.ActivePlanResponse;
 import com.helixion.sarkariPariksha.Response.PaymentHistoryResponse;
 import com.helixion.sarkariPariksha.Response.PaymentVerificationResponse;
 import com.helixion.sarkariPariksha.Response.RazorpayOrderResponse;
@@ -22,5 +23,10 @@ public interface PaymentServices {
     BaseResponse<PaymentHistoryResponse> getAllPayments();
 
     BaseResponse<String> handleWebhook(String payload, String signature);
+
+    // Check candidate's current active plan, expiration, and unlocked features for mobile app
+    BaseResponse<ActivePlanResponse> getActivePlan();
+
+    BaseResponse<ActivePlanResponse> getActivePlanByCandidateId(Long candidateId);
 }
 

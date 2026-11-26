@@ -51,6 +51,7 @@ public class MockTestResponse {
     private Boolean isAttempted = false;
     private String candidateAttemptStatus = "NOT_ATTEMPTED"; // NOT_ATTEMPTED, ATTEMPTED
     private Long candidateAttemptId;
+    private Boolean isAccess;
     private Double candidateScore;
     private String attemptMessage;
 

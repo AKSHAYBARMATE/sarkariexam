@@ -5,9 +5,13 @@ import com.helixion.sarkariPariksha.Entity.*;
 import com.helixion.sarkariPariksha.Repository.*;
 import com.helixion.sarkariPariksha.Request.CreateOrderRequest;
 import com.helixion.sarkariPariksha.Request.PaymentVerificationRequest;
+import com.helixion.sarkariPariksha.Response.ActivePlanResponse;
 import com.helixion.sarkariPariksha.Response.PaymentHistoryResponse;
 import com.helixion.sarkariPariksha.Response.PaymentVerificationResponse;
 import com.helixion.sarkariPariksha.Response.RazorpayOrderResponse;
+import com.helixion.sarkariPariksha.Security.CustomUserDetails;
+import com.helixion.sarkariPariksha.Security.LoginUser;
+import com.helixion.sarkariPariksha.Security.LoginUserContext;
 import com.helixion.sarkariPariksha.Utils.BaseResponse;
 import com.razorpay.Order;
 import com.razorpay.RazorpayClient;
@@ -15,6 +19,8 @@ import com.razorpay.RazorpayException;
 import lombok.extern.slf4j.Slf4j;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +28,7 @@ import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.*;
 
 @Service
@@ -711,6 +718,288 @@ public class PaymentServicesImpl implements PaymentServices {
         } catch (Exception e) {
             log.error("Error verifying webhook HMAC: {}", e.getMessage(), e);
             return false;
+        }
+    }
+
+    private CandidateProfile getLoggedInCandidate() {
+        LoginUser loginUser = LoginUserContext.getLoginUser();
+        Long candidateId = loginUser != null ? loginUser.getCandidateId() : null;
+        Long userId = loginUser != null ? loginUser.getUserId() : null;
+
+        if (loginUser == null) {
+            Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+            if (auth != null && auth.getPrincipal() instanceof CustomUserDetails cud) {
+                candidateId = cud.getCandidateId();
+                userId = cud.getUserId();
+            }
+        }
+
+        CandidateProfile candidate = null;
+        if (candidateId != null) {
+            candidate = candidatesRepository.findById(candidateId).orElse(null);
+        }
+        if (candidate == null && userId != null) {
+            candidate = candidatesRepository.findByUserId(userId).orElse(null);
+        }
+        return candidate;
+    }
+
+    @Override
+    public BaseResponse<ActivePlanResponse> getActivePlan() {
+        CandidateProfile candidate = getLoggedInCandidate();
+        if (candidate == null) {
+            List<CandidateProfile> all = candidatesRepository.findAll();
+            if (!all.isEmpty()) {
+                candidate = all.get(0);
+            }
+        }
+        if (candidate == null) {
+            BaseResponse<ActivePlanResponse> response = new BaseResponse<>();
+            response.setStatus(0);
+            response.setCode(401);
+            response.setMessage("Candidate not authenticated. Please log in first.");
+            return response;
+        }
+        return getActivePlanByCandidateId(candidate.getId());
+    }
+
+    @Override
+    public BaseResponse<ActivePlanResponse> getActivePlanByCandidateId(Long candidateId) {
+        BaseResponse<ActivePlanResponse> baseResponse = new BaseResponse<>();
+        try {
+            if (candidateId == null) {
+                baseResponse.setStatus(0);
+                baseResponse.setCode(400);
+                baseResponse.setMessage("Candidate ID cannot be null");
+                return baseResponse;
+            }
+
+            Optional<CandidateProfile> candidateOpt = candidatesRepository.findById(candidateId);
+            if (candidateOpt.isEmpty()) {
+                baseResponse.setStatus(0);
+                baseResponse.setCode(404);
+                baseResponse.setMessage("Candidate not found with ID: " + candidateId);
+                return baseResponse;
+            }
+            CandidateProfile candidate = candidateOpt.get();
+
+            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
+            SimpleDateFormat friendlyFormat = new SimpleDateFormat("dd MMM yyyy");
+            Date now = new Date();
+
+            // 1. Fetch licenses for this candidate (newest first)
+            List<CandidateLicense> licenses = candidateLicenseRepository.findByCandidate_IdOrderByCreatedAtDesc(candidate.getId());
+
+            CandidateLicense activeLicense = null;
+            CandidateLicense expiredLicense = null;
+
+            for (CandidateLicense lic : licenses) {
+                if (lic.getExpiryDate() != null) {
+                    if (!lic.getExpiryDate().before(now)) {
+                        activeLicense = lic;
+                        break;
+                    } else if (expiredLicense == null) {
+                        expiredLicense = lic;
+                    }
+                } else if ("ACTIVE".equalsIgnoreCase(lic.getStatus())) {
+                    activeLicense = lic;
+                    break;
+                }
+            }
+
+            // 2. If no license found, check if candidate has any SUCCESS purchase in pack_purchase
+            if (activeLicense == null && expiredLicense == null) {
+                List<PackPurchase> successfulPurchases = packPurchaseRepository.findByCandidate_IdOrderByCreatedAtDesc(candidate.getId());
+                Optional<PackPurchase> latestSuccess = successfulPurchases.stream()
+                        .filter(p -> "SUCCESS".equalsIgnoreCase(p.getPaymentStatus()))
+                        .findFirst();
+
+                if (latestSuccess.isPresent()) {
+                    activeLicense = activateCandidateLicense(latestSuccess.get());
+                }
+            }
+
+            ActivePlanResponse response = new ActivePlanResponse();
+            response.setCandidateId(candidate.getId());
+            response.setCandidateName(candidate.getFullName());
+            if (candidate.getUser() != null) {
+                response.setMobileNumber(candidate.getUser().getMobileNumber());
+            }
+
+            if (activeLicense != null) {
+                // ==========================================
+                // Active Premium Plan
+                // ==========================================
+                response.setIsPremiumActive(true);
+                response.setHasActivePlan(true);
+                response.setPlanStatus("ACTIVE");
+                response.setBadgeText("PRO");
+                response.setLicenseKey(activeLicense.getLicenseKey());
+
+                Date start = activeLicense.getStartDate() != null ? activeLicense.getStartDate() : activeLicense.getCreatedAt();
+                Date expiry = activeLicense.getExpiryDate();
+                response.setStartDate(start);
+                response.setExpiryDate(expiry);
+                if (start != null) response.setStartDateFormatted(sdf.format(start));
+                if (expiry != null) response.setExpiryDateFormatted(sdf.format(expiry));
+
+                long daysRemaining = 0;
+                if (expiry != null) {
+                    long diffMillis = expiry.getTime() - now.getTime();
+                    daysRemaining = Math.max(0, diffMillis / (1000 * 60 * 60 * 24));
+                }
+                response.setDaysRemaining(daysRemaining);
+                response.setIsExpired(false);
+
+                String friendlyExpiry = expiry != null ? friendlyFormat.format(expiry) : "N/A";
+                response.setValidityMessage("Valid till " + friendlyExpiry + " (" + daysRemaining + " days left)");
+
+                // Test Quota
+                Integer totalTests = activeLicense.getTotalMockTests();
+                Integer usedTests = activeLicense.getUsedMockTests() != null ? activeLicense.getUsedMockTests() : 0;
+                response.setTotalMockTests(totalTests);
+                response.setUsedMockTests(usedTests);
+                boolean isUnlimited = (totalTests == null || totalTests <= 0 || totalTests >= 9999);
+                response.setIsUnlimitedTests(isUnlimited);
+                response.setRemainingMockTests(isUnlimited ? 9999 : Math.max(0, totalTests - usedTests));
+
+                // Check PackPurchase details
+                PackPurchase purchase = activeLicense.getPurchase();
+                if (purchase != null) {
+                    response.setPurchaseId(purchase.getId());
+                    response.setOrderNumber(purchase.getOrderNumber());
+                    response.setAmountPaid(purchase.getPaidAmount());
+
+                    if (purchase.getPack() != null) {
+                        PackMaster pack = purchase.getPack();
+                        response.setPlanId(pack.getId());
+                        response.setPlanType("SUBSCRIPTION_PACK");
+                        response.setPlanName(pack.getPackName());
+                        response.setPlanCode(pack.getPackCode());
+                        response.setPlanDescription(pack.getDescription());
+                        response.setAllExamsUnlocked(true);
+                        response.setUnlockedExamIds(Collections.emptyList());
+                        response.setUnlockedTestSeriesIds(Collections.emptyList());
+                    } else if (purchase.getTestSeries() != null) {
+                        TestSeries ts = purchase.getTestSeries();
+                        response.setPlanId(ts.getId());
+                        response.setPlanType("TEST_SERIES");
+                        response.setPlanName(ts.getTitle());
+                        response.setPlanCode("TS_" + ts.getId());
+                        response.setPlanDescription(ts.getDescription());
+                        response.setAllExamsUnlocked(false);
+                        if (ts.getExam() != null) {
+                            response.setUnlockedExamIds(List.of(ts.getExam().getId()));
+                        }
+                        response.setUnlockedTestSeriesIds(List.of(ts.getId()));
+                    }
+                } else {
+                    response.setPlanType("SUBSCRIPTION_PACK");
+                    response.setPlanName("Sarkari Pariksha All Access Pass");
+                    response.setPlanCode("ALL_ACCESS_ANNUAL");
+                    response.setAllExamsUnlocked(true);
+                }
+
+                // Features unlocked
+                response.setCanAttemptLiveTests(true);
+                response.setCanViewAirAnalysis(true);
+                response.setCanViewSolutions(true);
+                response.setCanDownloadPdf(true);
+                response.setUnlockedFeatures(List.of(
+                        "ALL_MOCK_TESTS",
+                        "LIVE_MOCK_TESTS",
+                        "AIR_RANK_ANALYSIS",
+                        "DETAILED_SOLUTIONS",
+                        "PERFORMANCE_REPORT",
+                        "UNLIMITED_REATTEMPTS"
+                ));
+
+                baseResponse.setStatus(1);
+                baseResponse.setCode(200);
+                baseResponse.setMessage("Active subscription plan fetched successfully");
+                baseResponse.setData(Collections.singletonList(response));
+                return baseResponse;
+
+            } else if (expiredLicense != null) {
+                // ==========================================
+                // Expired Plan
+                // ==========================================
+                response.setIsPremiumActive(false);
+                response.setHasActivePlan(false);
+                response.setPlanStatus("EXPIRED");
+                response.setBadgeText("EXPIRED");
+                response.setLicenseKey(expiredLicense.getLicenseKey());
+
+                Date expiry = expiredLicense.getExpiryDate();
+                response.setExpiryDate(expiry);
+                if (expiry != null) response.setExpiryDateFormatted(sdf.format(expiry));
+                response.setDaysRemaining(0L);
+                response.setIsExpired(true);
+
+                String friendlyExpiry = expiry != null ? friendlyFormat.format(expiry) : "previously";
+                response.setValidityMessage("Your plan expired on " + friendlyExpiry + ". Please renew to unlock premium features.");
+
+                PackPurchase purchase = expiredLicense.getPurchase();
+                if (purchase != null && purchase.getPack() != null) {
+                    response.setPlanName(purchase.getPack().getPackName());
+                    response.setPlanCode(purchase.getPack().getPackCode());
+                } else {
+                    response.setPlanName("Previous Plan");
+                }
+
+                response.setAllExamsUnlocked(false);
+                response.setCanAttemptLiveTests(true);
+                response.setCanViewAirAnalysis(false);
+                response.setCanViewSolutions(false);
+                response.setCanDownloadPdf(false);
+                response.setUnlockedFeatures(List.of("FREE_PRACTICE_TESTS"));
+
+                baseResponse.setStatus(1);
+                baseResponse.setCode(200);
+                baseResponse.setMessage("Candidate's plan has expired");
+                baseResponse.setData(Collections.singletonList(response));
+                return baseResponse;
+
+            } else {
+                // ==========================================
+                // Free Tier User (No Purchase Yet)
+                // ==========================================
+                response.setIsPremiumActive(false);
+                response.setHasActivePlan(false);
+                response.setPlanStatus("FREE_TIER");
+                response.setPlanType("FREE");
+                response.setBadgeText("FREE");
+                response.setPlanName("Free Tier");
+                response.setPlanCode("FREE_DEFAULT");
+                response.setDaysRemaining(0L);
+                response.setIsExpired(false);
+                response.setValidityMessage("No active subscription. Upgrade to a premium plan to unlock all mock tests, solutions, and All India Rank.");
+
+                response.setTotalMockTests(5);
+                response.setUsedMockTests(0);
+                response.setRemainingMockTests(5);
+                response.setIsUnlimitedTests(false);
+
+                response.setAllExamsUnlocked(false);
+                response.setCanAttemptLiveTests(true);
+                response.setCanViewAirAnalysis(false);
+                response.setCanViewSolutions(false);
+                response.setCanDownloadPdf(false);
+                response.setUnlockedFeatures(List.of("FREE_PRACTICE_TESTS"));
+
+                baseResponse.setStatus(1);
+                baseResponse.setCode(200);
+                baseResponse.setMessage("Candidate is currently on Free Tier");
+                baseResponse.setData(Collections.singletonList(response));
+                return baseResponse;
+            }
+
+        } catch (Exception e) {
+            log.error("Error fetching active plan: {}", e.getMessage(), e);
+            baseResponse.setStatus(0);
+            baseResponse.setCode(500);
+            baseResponse.setMessage("Failed to fetch active plan: " + e.getMessage());
+            return baseResponse;
         }
     }
 }

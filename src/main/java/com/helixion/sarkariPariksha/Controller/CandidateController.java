@@ -2,10 +2,12 @@ package com.helixion.sarkariPariksha.Controller;
 
 import com.helixion.sarkariPariksha.Entity.CandidateProfile;
 import com.helixion.sarkariPariksha.Request.CandidatesRequest;
+import com.helixion.sarkariPariksha.Response.ActivePlanResponse;
 import com.helixion.sarkariPariksha.Response.CandidateProfileResponse;
 import com.helixion.sarkariPariksha.Response.DashboardHeaderResponse;
 import com.helixion.sarkariPariksha.Security.LoginUserContext;
 import com.helixion.sarkariPariksha.Services.CandidateServices;
+import com.helixion.sarkariPariksha.Services.PaymentServices;
 import com.helixion.sarkariPariksha.Utils.BaseResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -19,6 +21,9 @@ public class CandidateController {
 
     @Autowired
     private CandidateServices candidateServices;
+
+    @Autowired
+    private PaymentServices paymentServices;
 
     @PostMapping("/saveProfile")
     @Operation(summary = "Save or Update Candidate Profile", description = "Saves candidate personal, educational, and location details, and associates them with a user account.")
@@ -54,5 +59,15 @@ public class CandidateController {
             return candidateServices.getDashboardHeaderByCandidateId(candidateId);
         }
         return candidateServices.getDashboardHeader();
+    }
+
+    @GetMapping({"/getActivePlan", "/getActivePlan/{candidateId}", "/subscriptionStatus"})
+    @Operation(summary = "Check Current Active Plan & Validity",
+               description = "Checks which plan the candidate currently has active, validity date, days remaining, test quota, and unlocked features list for unlocking premium content in the mobile app.")
+    public BaseResponse<ActivePlanResponse> getActivePlan(@PathVariable(required = false) Long candidateId) {
+        if (candidateId != null) {
+            return paymentServices.getActivePlanByCandidateId(candidateId);
+        }
+        return paymentServices.getActivePlan();
     }
 }

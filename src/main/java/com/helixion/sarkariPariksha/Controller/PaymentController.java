@@ -2,6 +2,7 @@ package com.helixion.sarkariPariksha.Controller;
 
 import com.helixion.sarkariPariksha.Request.CreateOrderRequest;
 import com.helixion.sarkariPariksha.Request.PaymentVerificationRequest;
+import com.helixion.sarkariPariksha.Response.ActivePlanResponse;
 import com.helixion.sarkariPariksha.Response.PaymentHistoryResponse;
 import com.helixion.sarkariPariksha.Response.PaymentVerificationResponse;
 import com.helixion.sarkariPariksha.Response.RazorpayOrderResponse;
@@ -72,6 +73,16 @@ public class PaymentController {
     @Operation(summary = "Get All Payments (Admin)", description = "Fetches all payment transactions in descending order of creation.")
     public BaseResponse<PaymentHistoryResponse> getAllPayments() {
         return paymentServices.getAllPayments();
+    }
+
+    @GetMapping({"/getActivePlan", "/getActivePlan/{candidateId}", "/currentPlan"})
+    @Operation(summary = "Check Current Active Plan & Validity",
+               description = "Checks which plan the candidate currently has active, validity date, days remaining, test quota, and unlocked features list for unlocking premium content in the mobile app.")
+    public BaseResponse<ActivePlanResponse> getActivePlan(@PathVariable(required = false) Long candidateId) {
+        if (candidateId != null) {
+            return paymentServices.getActivePlanByCandidateId(candidateId);
+        }
+        return paymentServices.getActivePlan();
     }
 }
 
