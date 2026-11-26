@@ -11,6 +11,7 @@ import com.helixion.sarkariPariksha.Response.RazorpayOrderResponse;
 import com.helixion.sarkariPariksha.Utils.BaseResponse;
 import com.razorpay.Order;
 import com.razorpay.RazorpayClient;
+import com.razorpay.RazorpayException;
 import lombok.extern.slf4j.Slf4j;
 import org.json.JSONObject;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -227,6 +228,16 @@ public class PaymentServicesImpl implements PaymentServices {
             baseResponse.setData(Collections.singletonList(response));
             return baseResponse;
 
+        } catch (RazorpayException e) {
+            log.error("Razorpay API Exception: {}", e.getMessage(), e);
+            baseResponse.setStatus(0);
+            baseResponse.setCode(400);
+            if (e.getMessage() != null && e.getMessage().contains("Authentication failed")) {
+                baseResponse.setMessage("Razorpay Authentication failed: Invalid or expired Key ID/Secret. Please verify your Razorpay API Keys in application.properties.");
+            } else {
+                baseResponse.setMessage("Razorpay API Error: " + e.getMessage());
+            }
+            return baseResponse;
         } catch (Exception e) {
             log.error("Error creating Razorpay order: {}", e.getMessage(), e);
             baseResponse.setStatus(0);
